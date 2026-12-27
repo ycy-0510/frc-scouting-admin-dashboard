@@ -1,0 +1,33 @@
+import { NextRequest, NextResponse } from 'next/server';
+import { getActor } from '@/lib/auth/actor';
+import { errorResponse } from '@/lib/apiError';
+import { createInvitation, listInvitations } from '@/lib/invitations';
+
+type Context = { params: Promise<{ teamId: string }> };
+
+export async function GET(request: NextRequest, { params }: Context) {
+  try {
+    const actor = await getActor();
+    if (!actor) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+
+    const { teamId } = await params;
+    return NextResponse.json({ invitations: await listInvitations(actor, teamId) });
+  } catch (error) {
+    return errorResponse(error, 'Failed to fetch invitations');
+  }
+}
+
+// POST - Invite someone as admin by email
+export async function POST(request: NextRequest, { params }: Context) {
+  try {
+    const actor = await getActor();
+    if (!actor) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+
+    const { teamId } = await params;
+    const { email, canInvite } = await request.json();
+    await createInvitation(actor, teamId, { email, canInvite });
+    return NextResponse.json({ success: true });
+  } catch (error) {
+    return errorResponse(error, 'Failed to create invitation');
+  }
+}

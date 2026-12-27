@@ -18,6 +18,7 @@ export default function MatchesPage() {
   
   const [events, setEvents] = useState<Event[]>([]);
   const [currentEvent, setCurrentEvent] = useState<string | null>(null);
+  const [season, setSeason] = useState<number | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
 
@@ -28,6 +29,7 @@ export default function MatchesPage() {
         throw new Error('Failed to fetch events');
       }
       const data = await response.json();
+      setSeason(data.season);
       setEvents(data.events || []);
       setCurrentEvent(data.currentEvent);
     } catch (err) {
@@ -100,7 +102,7 @@ export default function MatchesPage() {
               #{teamId}
             </div>
             <h1 className="text-3xl font-bold text-sky-900">
-              2026 Events
+              {season} Events
             </h1>
           </div>
           <p className="text-sky-600">
@@ -110,7 +112,7 @@ export default function MatchesPage() {
         </div>
 
         {/* Events List */}
-        <EventList events={events} />
+        <EventList events={events} season={season} />
       </main>
     </div>
   );

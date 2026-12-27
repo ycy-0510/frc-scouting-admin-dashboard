@@ -11,6 +11,11 @@ function initializeFirebaseAdmin() {
     return apps[0]!;
   }
 
+  // Never load production credentials when running against the emulators
+  if (process.env.FIRESTORE_EMULATOR_HOST && process.env.FIREBASE_AUTH_EMULATOR_HOST) {
+    return initializeApp({ projectId: process.env.GCLOUD_PROJECT || 'demo-frc-scouting' });
+  }
+
   let serviceAccount;
 
   // Try to parse from environment variable first

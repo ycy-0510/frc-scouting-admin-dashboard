@@ -2,6 +2,8 @@ import { NextRequest, NextResponse } from 'next/server';
 import { cookies } from 'next/headers';
 import { FieldValue } from 'firebase-admin/firestore';
 import { auth, db } from '@/lib/firebase/admin';
+import { isSeasonEvent } from '@/lib/eventKey';
+import { getSeason } from '@/lib/season';
 
 export async function GET(
   request: NextRequest,
@@ -27,25 +29,24 @@ export async function GET(
       return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
     }
 
+    const season = getSeason();
+
     // Get team match document
     const matchDocRef = db.collection('matches').doc(teamId);
     const matchDoc = await matchDocRef.get();
     
     if (!matchDoc.exists) {
-      return NextResponse.json({ events: [], currentEvent: null });
+      return NextResponse.json({ season, events: [], currentEvent: null });
     }
 
     const matchData = matchDoc.data() || {};
     const currentEvent = matchData.event || null;
     
-    // Build events list - only 2026 events
+    // Build events list - only events of the current season
     const events: { name: string; code: string; isCurrent: boolean }[] = [];
     
     for (const [key, value] of Object.entries(matchData)) {
-      if (key === 'event') continue;
-      
-      // Only include 2026 events
-      if (key.startsWith('2026')) {
+      if (isSeasonEvent(key, season)) {
         events.push({
           name: key,
           code: value as string,
@@ -58,6 +59,7 @@ export async function GET(
     events.sort((a, b) => a.name.localeCompare(b.name));
 
     return NextResponse.json({
+      season,
       currentEvent,
       events,
     });
@@ -101,6 +103,15 @@ export async function POST(
       return NextResponse.json({ error: 'Event name is required' }, { status: 400 });
     }
 
+    // Events outside the season would be hidden and escape the quota
+    const season = getSeason();
+    if (typeof eventName !== 'string' || !eventName.startsWith(`${season}_`)) {
+      return NextResponse.json(
+        { error: `Event name must start with ${season}_` },
+        { status: 400 }
+      );
+    }
+
     // Get team document to check eventQuota
     const teamDoc = await db.collection('teams').doc(teamId).get();
     const teamData = teamDoc.data() || {};
@@ -111,17 +122,15 @@ export async function POST(
     const matchDoc = await matchDocRef.get();
     const matchData = matchDoc.data() || {};
 
-    // Count 2026 events
-    const current2026Events = Object.keys(matchData).filter(
-      key => key !== 'event' && key.startsWith('2026')
-    );
+    // Count events of the current season
+    const seasonEvents = Object.keys(matchData).filter(key => isSeasonEvent(key, season));
 
     // Master can override quota check? Let's say master is bound by quota too, 
     // BUT since master can edit quota, they can increase it first. 
     // Plan said: "Allow master to add events even if quota is full (or just allow editing quota)."
     // Let's stick to strict quota check, relying on master's ability to edit quota.
     // Check event quota (unless master)
-    if (!isMaster && current2026Events.length >= eventQuota) {
+    if (!isMaster && seasonEvents.length >= eventQuota) {
       return NextResponse.json(
         { error: `Event quota exceeded. Maximum ${eventQuota} event(s) allowed.` },
         { status: 400 }

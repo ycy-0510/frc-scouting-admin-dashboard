@@ -1,66 +1,18 @@
 import { NextResponse } from 'next/server';
-
-interface TBAEvent {
-  key: string;
-  name: string;
-  event_code: string;
-  event_type: number;
-  city: string;
-  state_prov: string;
-  country: string;
-  start_date: string;
-  end_date: string;
-}
+import { getSeason } from '@/lib/season';
+import { getSeasonEvents, TBAError } from '@/lib/tba';
 
 export async function GET() {
   try {
-    const apiKey = process.env.TBA_API_KEY;
-    
-    if (!apiKey) {
-      return NextResponse.json(
-        { error: 'TBA API key not configured' },
-        { status: 500 }
-      );
-    }
-
-    // Fetch 2026 events from TBA API
-    const response = await fetch(
-      'https://www.thebluealliance.com/api/v3/events/2026/simple',
-      {
-        headers: {
-          'X-TBA-Auth-Key': apiKey,
-        },
-        next: { revalidate: 3600 }, // Cache for 1 hour
-      }
-    );
-
-    if (!response.ok) {
-      console.error('TBA API error:', response.status, await response.text());
-      return NextResponse.json(
-        { error: 'Failed to fetch events from TBA' },
-        { status: 502 }
-      );
-    }
-
-    const tbaEvents: TBAEvent[] = await response.json();
-
-    // Transform to simpler format
-    const events = tbaEvents
-      .filter(e => e.event_type !== 99 && e.event_type !== 100) // Exclude offseason and preseason
-      .map(e => ({
-        key: e.key,
-        name: e.name,
-        code: e.key,
-        city: e.city,
-        state: e.state_prov,
-        country: e.country,
-        startDate: e.start_date,
-        endDate: e.end_date,
-      }))
-      .sort((a, b) => a.name.localeCompare(b.name));
-
-    return NextResponse.json({ events });
+    const season = getSeason();
+    return NextResponse.json({ season, events: await getSeasonEvents(season) });
   } catch (error) {
+    if (error instanceof TBAError) {
+      return NextResponse.json(
+        { error: error.status === 500 ? error.message : 'Failed to fetch events from TBA' },
+        { status: error.status === 500 ? 500 : 502 }
+      );
+    }
     console.error('TBA events error:', error);
     return NextResponse.json(
       { error: 'Failed to fetch events' },

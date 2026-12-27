@@ -40,3 +40,6 @@ yarn-error.log*
 *.tsbuildinfo
 next-env.d.ts
 firebase-account.json
+
+# firebase emulators
+*-debug.log

@@ -24,9 +24,10 @@ export default function EditTeamDialog({ isOpen, onClose, onSuccess, team }: Edi
     name: team.name,
     number: team.number,
     eventQuota: team.eventQuota ?? 1,
-    serial: team.serial ?? '',
     serialQuantity: team.serialQuantity ?? 0,
   });
+  const [serial, setSerial] = useState(team.serial ?? '');
+  const [confirmingSerial, setConfirmingSerial] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
 
@@ -51,6 +52,25 @@ export default function EditTeamDialog({ isOpen, onClose, onSuccess, team }: Edi
       onClose();
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to update team');
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const handleRegenerateSerial = async () => {
+    setLoading(true);
+    setError('');
+
+    try {
+      const res = await fetch(`/api/teams/${team.id}/serial`, { method: 'POST' });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || 'Failed to regenerate serial');
+
+      setSerial(data.serial);
+      setConfirmingSerial(false);
+      onSuccess();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to regenerate serial');
     } finally {
       setLoading(false);
     }
@@ -117,10 +137,18 @@ export default function EditTeamDialog({ isOpen, onClose, onSuccess, team }: Edi
                       <label className="block text-sm font-medium text-gray-700">Serial</label>
                       <input
                         type="text"
-                        className="mt-1 block w-full rounded-md border-gray-300 shadow-sm focus:border-sky-500 focus:ring-sky-500 sm:text-sm border p-2"
-                        value={formData.serial}
-                        onChange={(e) => setFormData({ ...formData, serial: e.target.value })}
+                        value={serial}
+                        readOnly
+                        className="mt-1 block w-full rounded-md border-gray-300 shadow-sm sm:text-sm border p-2 bg-gray-100 text-gray-500 font-mono"
                       />
+                      <button
+                        type="button"
+                        onClick={() => setConfirmingSerial(true)}
+                        disabled={loading || confirmingSerial}
+                        className="mt-1 text-sm font-medium text-sky-600 hover:text-sky-800 disabled:opacity-50"
+                      >
+                        {serial ? 'Regenerate' : 'Generate'}
+                      </button>
                     </div>
                     <div>
                       <label className="block text-sm font-medium text-gray-700">Serial Quantity</label>
@@ -132,6 +160,33 @@ export default function EditTeamDialog({ isOpen, onClose, onSuccess, team }: Edi
                       />
                     </div>
                   </div>
+
+                  {confirmingSerial && (
+                    <div className="rounded-md border border-amber-200 bg-amber-50 p-3 text-sm text-amber-800">
+                      <p>
+                        Generate a new serial? It replaces the current one, and anyone still using
+                        the old serial will need the new one.
+                      </p>
+                      <div className="mt-2 flex gap-4">
+                        <button
+                          type="button"
+                          onClick={handleRegenerateSerial}
+                          disabled={loading}
+                          className="font-medium text-red-600 hover:text-red-800 disabled:opacity-50"
+                        >
+                          Generate New Serial
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setConfirmingSerial(false)}
+                          disabled={loading}
+                          className="font-medium text-gray-700 hover:text-gray-900"
+                        >
+                          Keep Current
+                        </button>
+                      </div>
+                    </div>
+                  )}
 
                   <div>
                     <label className="block text-sm font-medium text-gray-700">Event Quota</label>

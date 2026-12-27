@@ -5,6 +5,7 @@ import { useParams, useRouter } from 'next/navigation';
 import { useAuth } from '@/lib/auth/context';
 import Navbar from '@/components/Navbar';
 import MemberList from '@/components/MemberList';
+import InvitationList from '@/components/InvitationList';
 import AddEventDialog from '@/components/AddEventDialog';
 import EditTeamDialog from '@/components/EditTeamDialog';
 import EditEventDialog from '@/components/EditEventDialog';
@@ -14,6 +15,7 @@ interface Member {
   email: string;
   displayName: string;
   role: string;
+  canInvite: boolean;
   disabled: boolean;
   emailVerified: boolean;
   createdAt?: string;
@@ -45,6 +47,7 @@ export default function TeamDetailsPage() {
   const [team, setTeam] = useState<Team | null>(null);
   const [members, setMembers] = useState<Member[]>([]);
   const [events, setEvents] = useState<Event[]>([]);
+  const [season, setSeason] = useState<number | null>(null);
   const [activeTab, setActiveTab] = useState<TabType>('members');
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
@@ -59,6 +62,7 @@ export default function TeamDetailsPage() {
     try {
       // Fetch team info
       const teamsRes = await fetch('/api/teams');
+      if (!teamsRes.ok) throw new Error('Failed to load team');
       const teamsData = await teamsRes.json();
       const teamInfo = teamsData.teams?.find((t: Team) => t.id === teamId);
       if (teamInfo) {
@@ -67,17 +71,16 @@ export default function TeamDetailsPage() {
 
       // Fetch members
       const membersRes = await fetch(`/api/teams/${teamId}/members`);
-      if (membersRes.ok) {
-        const membersData = await membersRes.json();
-        setMembers(membersData.members || []);
-      }
+      if (!membersRes.ok) throw new Error('Failed to load members');
+      const membersData = await membersRes.json();
+      setMembers(membersData.members || []);
 
       // Fetch events
       const eventsRes = await fetch(`/api/matches/${teamId}`);
-      if (eventsRes.ok) {
-        const eventsData = await eventsRes.json();
-        setEvents(eventsData.events || []);
-      }
+      if (!eventsRes.ok) throw new Error('Failed to load events');
+      const eventsData = await eventsRes.json();
+      setSeason(eventsData.season);
+      setEvents(eventsData.events || []);
     } catch (err) {
       console.error('Fetch error:', err);
       setError(err instanceof Error ? err.message : 'Failed to load data');
@@ -230,13 +233,17 @@ export default function TeamDetailsPage() {
 
         {/* Tab Content */}
         {activeTab === 'members' && (
-          <MemberList
-            members={members}
-            currentUserUid={user?.uid || ''}
-            currentUserRole={user?.role}
-            teamId={teamId}
-            onRefresh={fetchData}
-          />
+          <>
+            <MemberList
+              members={members}
+              currentUserUid={user?.uid || ''}
+              currentUserRole={user?.role}
+              currentUserCanInvite={user?.canInvite}
+              teamId={teamId}
+              onRefresh={fetchData}
+            />
+            {user?.canInvite && <InvitationList teamId={teamId} />}
+          </>
         )}
 
         {activeTab === 'events' && (
@@ -291,6 +298,7 @@ export default function TeamDetailsPage() {
       <AddEventDialog
         isOpen={showAddEvent}
         teamId={teamId}
+        season={season}
         currentEventCount={events.length}
         eventQuota={eventQuota}
         existingEventCodes={events.map(e => e.code)}

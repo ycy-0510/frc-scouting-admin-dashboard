@@ -9,6 +9,7 @@ interface Member {
   email: string;
   displayName: string;
   role: string;
+  canInvite: boolean;
   disabled: boolean;
   emailVerified: boolean;
   createdAt?: string;
@@ -18,6 +19,7 @@ interface MemberListProps {
   members: Member[];
   currentUserUid: string;
   currentUserRole?: string;
+  currentUserCanInvite?: boolean;
   teamId: string;
   onRefresh: () => void;
 }
@@ -34,6 +36,7 @@ export default function MemberList({
   members,
   currentUserUid,
   currentUserRole,
+  currentUserCanInvite,
   teamId,
   onRefresh,
 }: MemberListProps) {
@@ -168,7 +171,7 @@ export default function MemberList({
     }
   };
 
-  const handleSaveEdit = async (uid: string, updates: { displayName?: string; role?: string; email?: string }) => {
+  const handleSaveEdit = async (uid: string, updates: { displayName?: string; role?: string; canInvite?: boolean; email?: string }) => {
     const response = await fetch(`/api/teams/${teamId}/members/${uid}`, {
       method: 'PATCH',
       headers: { 'Content-Type': 'application/json' },
@@ -318,6 +321,9 @@ export default function MemberList({
                       >
                         {member.role}
                       </span>
+                      {member.canInvite && (
+                        <span className="ml-2 text-xs text-sky-500">Can invite</span>
+                      )}
                     </td>
                     <td className="px-6 py-4">
                       {member.disabled ? (
@@ -427,6 +433,7 @@ export default function MemberList({
         member={editTarget}
         currentUserUid={currentUserUid}
         currentUserRole={currentUserRole}
+        currentUserCanInvite={currentUserCanInvite}
         onSave={handleSaveEdit}
         onClose={() => setEditTarget(null)}
       />

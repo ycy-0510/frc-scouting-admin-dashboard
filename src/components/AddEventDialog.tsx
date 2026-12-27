@@ -1,6 +1,7 @@
 'use client';
 
 import { useState, useEffect, useRef, useCallback } from 'react';
+import { toEventKey } from '@/lib/eventKey';
 
 interface TBAEvent {
   key: string;
@@ -16,6 +17,7 @@ interface TBAEvent {
 interface AddEventDialogProps {
   isOpen: boolean;
   teamId: string;
+  season: number | null;
   currentEventCount: number;
   eventQuota: number;
   existingEventCodes: string[];
@@ -26,6 +28,7 @@ interface AddEventDialogProps {
 export default function AddEventDialog({
   isOpen,
   teamId,
+  season,
   currentEventCount,
   eventQuota,
   existingEventCodes,
@@ -46,6 +49,7 @@ export default function AddEventDialog({
   const [eventName, setEventName] = useState('');
   const [selectedTba, setSelectedTba] = useState<TBAEvent | null>(null);
 
+  const formattedName = season ? toEventKey(season, eventName) : '';
   const remainingQuota = eventQuota - currentEventCount;
 
   const fetchEvents = useCallback(async () => {
@@ -120,7 +124,7 @@ export default function AddEventDialog({
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!eventName.trim()) {
+    if (!formattedName) {
       setError('Event name is required');
       return;
     }
@@ -128,7 +132,6 @@ export default function AddEventDialog({
     setSaving(true);
     setError('');
     try {
-      const formattedName = `2026_${eventName.trim().replace(/\s+/g, '_')}`;
       const response = await fetch(`/api/matches/${teamId}`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -165,7 +168,7 @@ export default function AddEventDialog({
           {/* Header */}
           <div className="px-6 py-4 border-b border-sky-100">
             <div className="flex items-center justify-between">
-              <h3 className="text-xl font-semibold text-sky-900">Add 2026 Event</h3>
+              <h3 className="text-xl font-semibold text-sky-900">Add {season} Event</h3>
               <button
                 onClick={onClose}
                 className="text-sky-400 hover:text-sky-600 transition-colors"
@@ -204,7 +207,7 @@ export default function AddEventDialog({
                 required
               />
               <p className="text-xs text-sky-500 mt-1">
-                Saved as: 2026_{eventName.trim().replace(/\s+/g, '_') || 'Event_Name'}
+                Saved as: {formattedName || `${season ?? ''}_Event_Name`}
               </p>
             </div>
 
@@ -275,7 +278,7 @@ export default function AddEventDialog({
             {/* Submit */}
             <button
               type="submit"
-              disabled={saving || remainingQuota <= 0 || !eventName.trim()}
+              disabled={saving || remainingQuota <= 0 || !formattedName}
               className="w-full bg-sky-500 text-white py-3 px-4 rounded-lg font-medium hover:bg-sky-600 transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
             >
               {saving ? 'Adding...' : 'Add Event'}

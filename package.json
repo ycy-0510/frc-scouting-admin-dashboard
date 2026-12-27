@@ -9,7 +9,11 @@
     "dev": "next dev",
     "build": "next build",
     "start": "next start",
-    "lint": "eslint"
+    "lint": "eslint",
+    "test": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --test tests/unit/*.test.mjs",
+    "emulators": "npx firebase-tools@15 --config firebase.emulator.json --project demo-frc-scouting emulators:start",
+    "seed:emulator": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/seed-emulator.mjs",
+    "test:emulator": "npx firebase-tools@15 --config firebase.emulator.json --project demo-frc-scouting emulators:exec --only auth,firestore 'node --test tests/emulator/api.test.mjs'"
   },
   "dependencies": {
     "@headlessui/react": "^2.2.9",

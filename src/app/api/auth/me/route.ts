@@ -1,25 +1,21 @@
 import { NextResponse } from 'next/server';
-import { cookies } from 'next/headers';
-import { auth } from '@/lib/firebase/admin';
+import { getActor } from '@/lib/auth/actor';
 
 export async function GET() {
   try {
-    const cookieStore = await cookies();
-    const sessionCookie = cookieStore.get('session')?.value;
+    const actor = await getActor();
 
-    if (!sessionCookie) {
+    if (!actor) {
       return NextResponse.json({ user: null });
     }
 
-    // Verify session cookie
-    const decodedClaims = await auth.verifySessionCookie(sessionCookie, true);
-
     return NextResponse.json({
       user: {
-        uid: decodedClaims.uid,
-        email: decodedClaims.email,
-        role: decodedClaims.role,
-        team: decodedClaims.team,
+        uid: actor.uid,
+        email: actor.email,
+        role: actor.claims.role,
+        team: actor.claims.team,
+        canInvite: actor.claims.role === 'master' || actor.claims.canInvite === true,
       },
     });
   } catch (error) {

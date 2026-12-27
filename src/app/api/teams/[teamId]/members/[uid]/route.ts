@@ -86,12 +86,20 @@ export async function PATCH(
       return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
     }
 
-    // The master role cannot be granted here
-    if (body.role !== undefined && body.role !== 'admin' && body.role !== 'member') {
-      return NextResponse.json(
-        { error: 'Role must be admin or member' },
-        { status: 400 }
-      );
+    if (body.role !== undefined && !['master', 'admin', 'member'].includes(body.role)) {
+      return NextResponse.json({ error: 'Invalid role' }, { status: 400 });
+    }
+
+    // Only a master can make someone master. The session can be days old, so
+    // check the current role of the account instead.
+    if (body.role === 'master') {
+      const actor = await auth.getUser(currentUser.uid);
+      if (actor.customClaims?.role !== 'master') {
+        return NextResponse.json(
+          { error: 'Only master can assign the master role' },
+          { status: 403 }
+        );
+      }
     }
 
     const updates: {

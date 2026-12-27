@@ -54,7 +54,15 @@ export default function EditMemberDialog({
 
   const handleSave = async () => {
     if (!member) return;
-    
+
+    if (
+      role === 'master' &&
+      member.role !== 'master' &&
+      !confirm(`Make ${member.email} a master? They will be able to manage every team and other masters.`)
+    ) {
+      return;
+    }
+
     setSaving(true);
     try {
       const updates: { displayName?: string; role?: string; email?: string } = {};
@@ -77,6 +85,7 @@ export default function EditMemberDialog({
       onClose();
     } catch (error) {
       console.error('Save error:', error);
+      alert(error instanceof Error ? error.message : 'Save failed');
     } finally {
       setSaving(false);
     }
@@ -152,6 +161,9 @@ export default function EditMemberDialog({
                   isSelf ? 'bg-sky-50 text-sky-600 cursor-not-allowed' : ''
                 }`}
               >
+                {(isMaster || member.role === 'master') && (
+                  <option value="master">Master</option>
+                )}
                 <option value="admin">Admin</option>
                 <option value="member">Member</option>
               </select>

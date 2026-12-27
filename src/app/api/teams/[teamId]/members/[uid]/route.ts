@@ -2,6 +2,15 @@ import { NextRequest, NextResponse } from 'next/server';
 import { cookies } from 'next/headers';
 import { auth } from '@/lib/firebase/admin';
 
+type Claims = { role?: string; team?: string; [key: string]: unknown } | undefined;
+
+// Only a master may touch a master account.
+function canManageMember(actor: Claims, target: Claims, teamId: string) {
+  if (target?.team !== teamId) return false;
+  if (actor?.role === 'master') return true;
+  return actor?.role === 'admin' && actor.team === teamId && target.role !== 'master';
+}
+
 // DELETE - Delete a member
 export async function DELETE(
   request: NextRequest,
@@ -31,10 +40,10 @@ export async function DELETE(
       );
     }
 
-    // Verify target user belongs to same team
+    // Verify target user belongs to same team and may be managed
     const targetUser = await auth.getUser(uid);
-    if (targetUser.customClaims?.team !== teamId) {
-      return NextResponse.json({ error: 'User not in team' }, { status: 403 });
+    if (!canManageMember(currentUser, targetUser.customClaims, teamId)) {
+      return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
     }
 
     await auth.deleteUser(uid);
@@ -71,10 +80,18 @@ export async function PATCH(
       return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
     }
 
-    // Verify target user belongs to same team
+    // Verify target user belongs to same team and may be managed
     const targetUser = await auth.getUser(uid);
-    if (targetUser.customClaims?.team !== teamId) {
-      return NextResponse.json({ error: 'User not in team' }, { status: 403 });
+    if (!canManageMember(currentUser, targetUser.customClaims, teamId)) {
+      return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
+    }
+
+    // The master role cannot be granted here
+    if (body.role !== undefined && body.role !== 'admin' && body.role !== 'member') {
+      return NextResponse.json(
+        { error: 'Role must be admin or member' },
+        { status: 400 }
+      );
     }
 
     const updates: {

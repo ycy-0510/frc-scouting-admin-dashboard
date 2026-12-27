@@ -4,6 +4,7 @@ import { useState, useEffect, useRef } from 'react';
 import { useRouter } from 'next/navigation';
 import { signInWithEmailAndPassword } from 'firebase/auth';
 import { clientAuth } from '@/lib/firebase/config';
+import { useAuth } from '@/lib/auth/context';
 import Script from 'next/script';
 
 declare global {
@@ -31,6 +32,7 @@ export default function LoginPage() {
   const [turnstileToken, setTurnstileToken] = useState('');
   const [turnstileReady, setTurnstileReady] = useState(false);
   const router = useRouter();
+  const { refreshUser } = useAuth();
   const turnstileRef = useRef<HTMLDivElement>(null);
   const widgetIdRef = useRef<string | null>(null);
 
@@ -114,6 +116,8 @@ export default function LoginPage() {
         throw new Error(data.error || 'Login failed');
       }
 
+      // The auth context outlives this page, so load the new user before leaving
+      await refreshUser();
       router.push('/');
       router.refresh();
     } catch (err) {

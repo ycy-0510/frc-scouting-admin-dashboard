@@ -17,7 +17,7 @@ export async function GET(request: NextRequest, { params }: Context) {
   }
 }
 
-// POST - Create an admin invitation. The token is only returned here.
+// POST - Invite someone as admin by email
 export async function POST(request: NextRequest, { params }: Context) {
   try {
     const actor = await getActor();
@@ -25,7 +25,8 @@ export async function POST(request: NextRequest, { params }: Context) {
 
     const { teamId } = await params;
     const { email, canInvite } = await request.json();
-    return NextResponse.json(await createInvitation(actor, teamId, { email, canInvite }));
+    await createInvitation(actor, teamId, { email, canInvite });
+    return NextResponse.json({ success: true });
   } catch (error) {
     return errorResponse(error, 'Failed to create invitation');
   }

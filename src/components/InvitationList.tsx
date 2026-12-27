@@ -26,8 +26,6 @@ export default function InvitationList({ teamId }: { teamId: string }) {
   const [invitations, setInvitations] = useState<Invitation[] | null>(null);
   const [email, setEmail] = useState('');
   const [canInvite, setCanInvite] = useState(false);
-  const [created, setCreated] = useState<{ email: string; link: string } | null>(null);
-  const [copied, setCopied] = useState(false);
   const [revokeTarget, setRevokeTarget] = useState<Invitation | null>(null);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
@@ -50,14 +48,11 @@ export default function InvitationList({ teamId }: { teamId: string }) {
     setSaving(true);
     setError('');
     try {
-      const { token } = await request(url, {
+      await request(url, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ email, canInvite }),
       });
-      // The fragment is never sent to a server, so the token stays out of access logs
-      setCreated({ email, link: `${window.location.origin}/invite#${token}` });
-      setCopied(false);
       setEmail('');
       setCanInvite(false);
       await refresh();
@@ -65,16 +60,6 @@ export default function InvitationList({ teamId }: { teamId: string }) {
       setError(messageOf(err));
     } finally {
       setSaving(false);
-    }
-  };
-
-  const handleCopy = async () => {
-    if (!created) return;
-    try {
-      await navigator.clipboard.writeText(created.link);
-      setCopied(true);
-    } catch {
-      setError('Copy failed. Select the link and copy it yourself.');
     }
   };
 
@@ -95,8 +80,8 @@ export default function InvitationList({ teamId }: { teamId: string }) {
     <section className="mt-8 bg-white/80 backdrop-blur-sm rounded-2xl shadow-lg border border-sky-100 p-6">
       <h2 className="text-xl font-semibold text-sky-900">Admin Invitations</h2>
       <p className="text-sm text-sky-600 mt-1">
-        Create a link and send it to the person yourself. It works once, for 7 days, and only for
-        the verified email you enter.
+        Add an email, then ask the person to sign in here with it within 7 days. No email is sent
+        to them.
       </p>
 
       {error && (
@@ -121,7 +106,7 @@ export default function InvitationList({ teamId }: { teamId: string }) {
             disabled={saving}
             className="px-4 py-2 rounded-lg font-medium text-white bg-sky-500 hover:bg-sky-600 transition-colors disabled:opacity-50"
           >
-            {saving ? 'Creating...' : 'Create Invitation Link'}
+            {saving ? 'Inviting...' : 'Invite Admin'}
           </button>
         </div>
         <label className="flex items-center gap-2 text-sm text-sky-800">
@@ -133,30 +118,6 @@ export default function InvitationList({ teamId }: { teamId: string }) {
           Allow this person to invite other admins
         </label>
       </form>
-
-      {created && (
-        <div className="mt-4 p-4 bg-sky-50 border border-sky-200 rounded-lg">
-          <p className="text-sm text-sky-800">
-            Link for {created.email}. Copy it now, it is not shown again.
-          </p>
-          <div className="mt-2 flex gap-2">
-            <input
-              readOnly
-              aria-label="Invitation link"
-              value={created.link}
-              onFocus={(e) => e.target.select()}
-              className="flex-1 min-w-0 px-3 py-2 border border-sky-200 rounded-lg bg-white font-mono text-sm"
-            />
-            <button
-              type="button"
-              onClick={handleCopy}
-              className="px-4 py-2 rounded-lg font-medium text-sky-700 bg-white border border-sky-200 hover:bg-sky-100 transition-colors"
-            >
-              {copied ? 'Copied' : 'Copy'}
-            </button>
-          </div>
-        </div>
-      )}
 
       {invitations && invitations.length > 0 && (
         <ul className="mt-6 divide-y divide-sky-50 border-t border-sky-100">
@@ -188,7 +149,7 @@ export default function InvitationList({ teamId }: { teamId: string }) {
       <ConfirmDialog
         isOpen={!!revokeTarget}
         title="Revoke Invitation"
-        message={`The link sent to ${revokeTarget?.email} will stop working.`}
+        message={`${revokeTarget?.email} will not become an admin when signing in.`}
         confirmText="Revoke"
         onConfirm={handleRevoke}
         onCancel={() => setRevokeTarget(null)}

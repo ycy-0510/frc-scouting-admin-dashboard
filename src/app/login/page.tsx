@@ -2,7 +2,11 @@
 
 import { useState, useEffect, useRef } from 'react';
 import { useRouter } from 'next/navigation';
-import { signInWithEmailAndPassword } from 'firebase/auth';
+import {
+  createUserWithEmailAndPassword,
+  sendEmailVerification,
+  signInWithEmailAndPassword,
+} from 'firebase/auth';
 import { clientAuth } from '@/lib/firebase/config';
 import { useAuth } from '@/lib/auth/context';
 import Script from 'next/script';
@@ -27,6 +31,8 @@ const IS_DEBUG = process.env.NEXT_PUBLIC_DEBUG === '1';
 export default function LoginPage() {
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
+  const [isNew, setIsNew] = useState(false);
+  const [notice, setNotice] = useState('');
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
   const [turnstileToken, setTurnstileToken] = useState('');
@@ -92,6 +98,7 @@ export default function LoginPage() {
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setError('');
+    setNotice('');
     setLoading(true);
 
     try {
@@ -101,8 +108,23 @@ export default function LoginPage() {
       }
 
       // Sign in with Firebase client SDK
-      const userCredential = await signInWithEmailAndPassword(clientAuth, email, password);
-      const idToken = await userCredential.user.getIdToken();
+      const authenticate = isNew ? createUserWithEmailAndPassword : signInWithEmailAndPassword;
+      const { user } = await authenticate(clientAuth, email, password);
+      setIsNew(false);
+
+      // Apply a pending admin invitation, then pick up the new role
+      const inviteRes = await fetch('/api/invitations/accept', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ idToken: await user.getIdToken() }),
+      });
+      const invite = await inviteRes.json();
+      if (inviteRes.status === 412) {
+        await sendEmailVerification(user);
+        setNotice(`Open the verification link sent to ${user.email}, then sign in again.`);
+        return;
+      }
+      const idToken = await user.getIdToken(invite.accepted === true);
 
       // Send token to backend to create session
       const response = await fetch('/api/auth/login', {
@@ -113,7 +135,7 @@ export default function LoginPage() {
 
       if (!response.ok) {
         const data = await response.json();
-        throw new Error(data.error || 'Login failed');
+        throw new Error(invite.error || data.error || 'Login failed');
       }
 
       // The auth context outlives this page, so load the new user before leaving
@@ -164,6 +186,12 @@ export default function LoginPage() {
           {error && (
             <div className="bg-red-50 border border-red-200 text-red-700 px-4 py-3 rounded-lg text-sm">
               {error}
+            </div>
+          )}
+
+          {notice && (
+            <div role="status" className="bg-sky-50 border border-sky-200 text-sky-700 px-4 py-3 rounded-lg text-sm">
+              {notice}
             </div>
           )}
 
@@ -230,8 +258,16 @@ export default function LoginPage() {
                 Signing in...
               </span>
             ) : (
-              'Sign In'
+              isNew ? 'Create Account' : 'Sign In'
             )}
+          </button>
+          <button
+            type="button"
+            onClick={() => setIsNew(!isNew)}
+            disabled={loading}
+            className="w-full text-sm font-medium text-sky-600 hover:text-sky-800 transition-colors"
+          >
+            {isNew ? 'I already have an account' : 'Invited but no account yet? Create one'}
           </button>
         </form>
       </div>

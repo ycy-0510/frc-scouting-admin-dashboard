@@ -1,4 +1,4 @@
-import { createHash, randomBytes } from 'node:crypto';
+import type { UserRecord } from 'firebase-admin/auth';
 import { auth, db } from '@/lib/firebase/admin';
 import type { Actor } from '@/lib/auth/actor';
 import {
@@ -12,9 +12,8 @@ import {
 
 const INVITATION_LIFETIME_MS = 7 * 24 * 60 * 60 * 1000;
 
-// The document ID is the SHA-256 of the token; the token itself is never stored.
+// An invitation is applied when someone signs in with its verified email.
 const invitations = () => db.collection('adminInvitations');
-const hashToken = (token: string) => createHash('sha256').update(token).digest('hex');
 
 function toInvitation(data: FirebaseFirestore.DocumentData): InvitationData {
   return {
@@ -45,10 +44,14 @@ export async function createInvitation(
     throw new PermissionError('Team not found', 404);
   }
 
-  const token = randomBytes(32).toString('base64url');
   const createdAt = new Date();
+  const existing = (await invitations().where('email', '==', email).get()).docs.map(doc => toInvitation(doc.data()));
+  if (existing.some(i => i.team === teamId && invitationStatus(i, createdAt) === 'pending')) {
+    throw new PermissionError('This email already has a pending invitation', 409);
+  }
+
   const expiresAt = new Date(createdAt.getTime() + INVITATION_LIFETIME_MS);
-  await invitations().doc(hashToken(token)).create({
+  await invitations().add({
     email,
     team: teamId,
     canInvite: input.canInvite === true,
@@ -58,7 +61,6 @@ export async function createInvitation(
     createdAt,
     expiresAt,
   });
-  return { token, expiresAt: expiresAt.toISOString() };
 }
 
 export async function listInvitations(actor: Actor, teamId: string) {
@@ -106,30 +108,52 @@ async function getActiveClaims(uid: string): Promise<Claims | null> {
   }
 }
 
-export async function acceptInvitation(token: string, uid: string) {
+// Applies the newest pending invitation for the user's email.
+// Returns whether the user's claims changed.
+export async function acceptPendingInvitation(uid: string): Promise<boolean> {
   const user = await auth.getUser(uid);
-  const ref = invitations().doc(hashToken(token));
+  if (!user.email) return false;
 
+  const now = new Date();
+  const snapshot = await invitations().where('email', '==', user.email.toLowerCase()).get();
+  const pending = snapshot.docs
+    .filter(doc => invitationStatus(toInvitation(doc.data()), now) === 'pending')
+    .sort((a, b) => b.data().createdAt.toMillis() - a.data().createdAt.toMillis());
+
+  let refusal: PermissionError | null = null;
+  for (const { ref } of pending) {
+    try {
+      await redeem(ref, user);
+      return true;
+    } catch (error) {
+      if (!(error instanceof PermissionError)) throw error;
+      refusal ??= error;
+    }
+  }
+  if (refusal) throw refusal;
+  return false;
+}
+
+async function redeem(ref: FirebaseFirestore.DocumentReference, user: UserRecord) {
   // Mark the invitation as used first, so that it can never be redeemed twice.
   const claims = await db.runTransaction(async tx => {
     const data = (await tx.get(ref)).data();
-    if (!data) throw new PermissionError('This invitation link is not valid', 404);
+    if (!data) throw new PermissionError('Invitation not found', 404);
     const next = acceptInvitationClaims(
       toInvitation(data),
       await getActiveClaims(data.createdBy),
       { email: user.email, emailVerified: user.emailVerified, claims: user.customClaims || {} },
       new Date()
     );
-    tx.update(ref, { status: 'accepted', acceptedBy: uid, acceptedAt: new Date() });
+    tx.update(ref, { status: 'accepted', acceptedBy: user.uid, acceptedAt: new Date() });
     return next;
   });
 
   try {
-    await auth.setCustomUserClaims(uid, claims);
+    await auth.setCustomUserClaims(user.uid, claims);
   } catch (error) {
     // Nothing was granted: make the invitation usable again.
     await ref.update({ status: 'pending' });
     throw error;
   }
-  return { team: claims.team };
 }

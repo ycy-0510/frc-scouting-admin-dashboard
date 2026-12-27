@@ -2,7 +2,6 @@
 // Run with: npm run test:emulator
 import assert from 'node:assert/strict';
 import { execFileSync, spawn } from 'node:child_process';
-import { createHash } from 'node:crypto';
 import { after, before, test } from 'node:test';
 import { initializeApp } from 'firebase-admin/app';
 import { getAuth } from 'firebase-admin/auth';
@@ -50,8 +49,8 @@ async function newUser(email, options = {}) {
   await auth.createUser({ uid: email.split('@')[0], email, password: PASSWORD, emailVerified: true, ...options });
 }
 const invite = (as, team, body) => call('POST', `/api/teams/${team}/invitations`, { as, body });
-const accept = async (token, email) =>
-  call('POST', '/api/invitations/accept', { body: { token, idToken: await idToken(email) } });
+const accept = async email => call('POST', '/api/invitations/accept', { body: { idToken: await idToken(email) } });
+const invitationsFor = async email => (await db.collection('adminInvitations').where('email', '==', email).get()).docs;
 
 before(async () => {
   // The seed script refuses anything but local emulators, so run it first.
@@ -151,52 +150,51 @@ test('invitations need the right to invite and stay within the team', async () =
   assert.equal((await invite('master', '9993', body)).status, 200);
 });
 
-test('an invitation is hashed, bound to the verified email and single use', async () => {
+test('an invitation applies once, only to the verified email', async () => {
   await newUser('guest@example.com', { emailVerified: false });
   await newUser('stranger@example.com');
-  const { data } = await invite('inviter', '9992', { email: ' Guest@Example.com ', canInvite: true });
+  assert.equal((await invite('inviter', '9992', { email: ' Guest@Example.com ', canInvite: true })).status, 200);
+  assert.equal((await invite('inviter', '9992', { email: 'guest@example.com' })).status, 409);
 
-  const id = createHash('sha256').update(data.token).digest('hex');
-  const stored = await db.doc(`adminInvitations/${id}`).get();
-  assert.equal(stored.data().email, 'guest@example.com');
-  assert.equal(JSON.stringify(stored.data()).includes(data.token), false);
-  const list = await call('GET', '/api/teams/9992/invitations', { as: 'inviter' });
-  assert.equal(JSON.stringify(list.data).includes(data.token), false);
-
-  assert.equal((await accept('wrong', 'guest@example.com')).status, 404);
-  assert.equal((await accept(data.token, 'stranger@example.com')).status, 403);
-  assert.equal((await accept(data.token, 'guest@example.com')).status, 403);
+  assert.equal((await call('POST', '/api/invitations/accept', { body: { idToken: 'wrong' } })).status, 401);
+  assert.deepEqual((await accept('stranger@example.com')).data, { accepted: false });
+  assert.equal((await accept('guest@example.com')).status, 412);
+  assert.equal((await auth.getUser('guest')).customClaims, undefined);
   await auth.updateUser('guest', { emailVerified: true });
 
-  const results = await Promise.all([1, 2, 3].map(() => accept(data.token, 'guest@example.com')));
-  assert.deepEqual(results.map(r => r.status).sort(), [200, 410, 410]);
+  const results = await Promise.all([1, 2, 3].map(() => accept('guest@example.com')));
+  assert.equal(results.filter(r => r.data.accepted).length, 1);
   assert.deepEqual((await auth.getUser('guest')).customClaims, { role: 'admin', team: '9992', canInvite: true });
   assert.equal((await auth.getUser('stranger')).customClaims, undefined);
 
   // The new admin can sign in and invite in turn.
   await login('guest');
   assert.equal((await invite('guest', '9992', { email: 'y@example.com' })).status, 200);
+
+  // A used invitation does not bring back a role that was taken away.
+  await auth.setCustomUserClaims('guest', { role: 'member', team: '9992' });
+  assert.deepEqual((await accept('guest@example.com')).data, { accepted: false });
 });
 
 test('revoked and expired invitations do not work', async () => {
-  await newUser('late@example.com');
-  const revoked = (await invite('inviter', '9992', { email: 'late@example.com' })).data.token;
-  const id = createHash('sha256').update(revoked).digest('hex');
+  const email = 'late@example.com';
+  await newUser(email);
+  await invite('inviter', '9992', { email });
+  const [{ id }] = await invitationsFor(email);
   assert.equal((await call('DELETE', `/api/teams/9993/invitations/${id}`, { as: 'other' })).status, 404);
   assert.equal((await call('DELETE', `/api/teams/9992/invitations/${id}`, { as: 'admin' })).status, 403);
   assert.equal((await call('DELETE', `/api/teams/9992/invitations/${id}`, { as: 'inviter' })).status, 200);
-  assert.equal((await accept(revoked, 'late@example.com')).status, 410);
+  assert.deepEqual((await accept(email)).data, { accepted: false });
 
-  const expired = (await invite('inviter', '9992', { email: 'late@example.com' })).data.token;
-  await db
-    .doc(`adminInvitations/${createHash('sha256').update(expired).digest('hex')}`)
-    .update({ expiresAt: new Date(Date.now() - 1000) });
-  assert.equal((await accept(expired, 'late@example.com')).status, 410);
+  assert.equal((await invite('inviter', '9992', { email })).status, 200);
+  for (const doc of await invitationsFor(email)) await doc.ref.update({ expiresAt: new Date(Date.now() - 1000) });
+  assert.deepEqual((await accept(email)).data, { accepted: false });
+  assert.equal((await auth.getUser('late')).customClaims, undefined);
 
   // An account of another team cannot be pulled over.
-  const foreign = (await invite('inviter', '9992', { email: 'other@example.com' })).data.token;
-  assert.equal((await accept(foreign, 'other@example.com')).status, 409);
-  assert.equal((await auth.getUser('late')).customClaims, undefined);
+  await invite('inviter', '9992', { email: 'other@example.com' });
+  assert.equal((await accept('other@example.com')).status, 409);
+  assert.equal((await auth.getUser('test-other')).customClaims.team, '9993');
 });
 
 test('member changes cannot escalate, and losing rights applies to open sessions', async () => {
@@ -209,9 +207,9 @@ test('member changes cannot escalate, and losing rights applies to open sessions
   assert.equal((await invite('admin', '9992', { email: 'z@example.com' })).status, 200);
 
   await newUser('orphan@example.com');
-  const { token } = (await invite('inviter', '9992', { email: 'orphan@example.com' })).data;
+  await invite('inviter', '9992', { email: 'orphan@example.com' });
   assert.equal((await patch('master', '9992', 'test-inviter', { role: 'member' })).status, 200);
   assert.equal((await invite('inviter', '9992', { email: 'z@example.com' })).status, 403);
-  assert.equal((await accept(token, 'orphan@example.com')).status, 403);
+  assert.equal((await accept('orphan@example.com')).status, 403);
   assert.equal((await call('DELETE', '/api/teams/9992/members/test-member', { as: 'inviter' })).status, 403);
 });

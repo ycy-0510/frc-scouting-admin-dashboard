@@ -1,13 +1,14 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { auth } from '@/lib/firebase/admin';
 import { errorResponse } from '@/lib/apiError';
-import { acceptInvitation } from '@/lib/invitations';
+import { acceptPendingInvitation } from '@/lib/invitations';
 
+// POST - Apply a pending invitation for the signed-in email, called before login
 export async function POST(request: NextRequest) {
   try {
-    const { token, idToken } = await request.json();
-    if (typeof token !== 'string' || !token || typeof idToken !== 'string' || !idToken) {
-      return NextResponse.json({ error: 'Missing invitation or ID token' }, { status: 400 });
+    const { idToken } = await request.json();
+    if (typeof idToken !== 'string' || !idToken) {
+      return NextResponse.json({ error: 'Missing ID token' }, { status: 400 });
     }
 
     let uid: string;
@@ -17,7 +18,7 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: 'Please sign in again' }, { status: 401 });
     }
 
-    return NextResponse.json({ success: true, ...(await acceptInvitation(token, uid)) });
+    return NextResponse.json({ accepted: await acceptPendingInvitation(uid) });
   } catch (error) {
     return errorResponse(error, 'Failed to accept invitation');
   }

@@ -67,7 +67,7 @@ test('accepting is refused when the invitation or the invitee does not qualify',
   assert.throws(() => accept({}, inviter, {}, invitation.expiresAt), status(410));
   assert.throws(() => accept({}, inviter, { email: 'else@example.com' }), status(403));
   assert.throws(() => accept({}, inviter, { email: undefined }), status(403));
-  assert.throws(() => accept({}, inviter, { emailVerified: false }), status(403));
+  assert.throws(() => accept({}, inviter, { emailVerified: false }), status(412));
   assert.throws(() => accept({}, inviter, { claims: { role: 'admin', team: '2' } }), status(409));
   assert.throws(() => accept({}, inviter, { claims: master }), status(409));
 });

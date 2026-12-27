@@ -101,7 +101,7 @@ export function acceptInvitationClaims(
     throw new PermissionError('This invitation was issued for a different email address');
   }
   if (!invitee.emailVerified) {
-    throw new PermissionError('Verify your email address before accepting this invitation');
+    throw new PermissionError('Verify your email address to use your invitation', 412);
   }
   // The inviter must still hold the rights being granted.
   if (!inviter || !canInviteToTeam(inviter, invitation.team)) {

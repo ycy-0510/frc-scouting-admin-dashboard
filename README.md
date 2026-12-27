@@ -46,7 +46,8 @@ quotas only count events of that season.
 
 `master` can invite admins to any team. An `admin` can invite to their own team
 when their account has the `canInvite` custom claim, which is set through an
-invitation or in the member list. Invitations are stored in the Firestore
+invitation or in the member list. The invited person signs in with that email
+and becomes an admin; the email must be verified. Invitations are stored in the Firestore
 collection `adminInvitations`, which only the server may access: the security
 rules must deny it to clients.
 

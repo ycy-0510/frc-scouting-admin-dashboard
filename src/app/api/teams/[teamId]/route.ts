@@ -22,16 +22,14 @@ export async function PATCH(
 
     const { teamId } = await params;
     const body = await request.json();
-    const { name, serial, serialQuantity, eventQuota } = body;
+    const { name, serialQuantity, eventQuota } = body;
 
     const updateData: {
       name?: string;
-      serial?: string;
       serialQuantity?: number;
       eventQuota?: number;
     } = {};
     if (name) updateData.name = name;
-    if (serial !== undefined) updateData.serial = serial;
     if (serialQuantity !== undefined) updateData.serialQuantity = Number(serialQuantity);
     if (eventQuota !== undefined) updateData.eventQuota = Number(eventQuota);
 

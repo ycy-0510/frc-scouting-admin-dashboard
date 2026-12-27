@@ -7,6 +7,7 @@ interface Member {
   email: string;
   displayName: string;
   role: string;
+  canInvite: boolean;
   disabled: boolean;
 }
 
@@ -15,7 +16,8 @@ interface EditMemberDialogProps {
   member: Member | null;
   currentUserUid: string;
   currentUserRole?: string;
-  onSave: (uid: string, updates: { displayName?: string; role?: string; email?: string }) => Promise<void>;
+  currentUserCanInvite?: boolean;
+  onSave: (uid: string, updates: { displayName?: string; role?: string; canInvite?: boolean; email?: string }) => Promise<void>;
   onClose: () => void;
 }
 
@@ -24,11 +26,13 @@ export default function EditMemberDialog({
   member,
   currentUserUid,
   currentUserRole,
+  currentUserCanInvite,
   onSave,
   onClose,
 }: EditMemberDialogProps) {
   const [displayName, setDisplayName] = useState('');
   const [role, setRole] = useState('');
+  const [canInvite, setCanInvite] = useState(false);
   const [email, setEmail] = useState('');
   const [saving, setSaving] = useState(false);
   const dialogRef = useRef<HTMLDialogElement>(null);
@@ -40,6 +44,7 @@ export default function EditMemberDialog({
     if (member) {
       setDisplayName(member.displayName);
       setRole(member.role);
+      setCanInvite(member.canInvite);
       setEmail(member.email);
     }
   }, [member]);
@@ -57,7 +62,7 @@ export default function EditMemberDialog({
     
     setSaving(true);
     try {
-      const updates: { displayName?: string; role?: string; email?: string } = {};
+      const updates: { displayName?: string; role?: string; canInvite?: boolean; email?: string } = {};
       
       if (displayName !== member.displayName) {
         updates.displayName = displayName;
@@ -65,6 +70,10 @@ export default function EditMemberDialog({
       
       if (role !== member.role && !isSelf) {
         updates.role = role;
+      }
+
+      if (role === 'admin' && canInvite !== member.canInvite && !isSelf) {
+        updates.canInvite = canInvite;
       }
 
       if (email !== member.email && isMaster) {
@@ -156,6 +165,17 @@ export default function EditMemberDialog({
                 <option value="member">Member</option>
               </select>
             </div>
+
+            {currentUserCanInvite && !isSelf && role === 'admin' && (
+              <label className="flex items-center gap-2 text-sm font-medium text-sky-800">
+                <input
+                  type="checkbox"
+                  checked={canInvite}
+                  onChange={(e) => setCanInvite(e.target.checked)}
+                />
+                Can invite other admins
+              </label>
+            )}
           </div>
 
           <div className="flex gap-3 justify-end mt-6">

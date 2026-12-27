@@ -1,6 +1,8 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { cookies } from 'next/headers';
 import { auth } from '@/lib/firebase/admin';
+import { getActor } from '@/lib/auth/actor';
+import { errorResponse } from '@/lib/apiError';
+import { assertCanManageMember, changeMemberClaims } from '@/lib/permissions';
 
 // DELETE - Delete a member
 export async function DELETE(
@@ -8,20 +10,12 @@ export async function DELETE(
   { params }: { params: Promise<{ teamId: string; uid: string }> }
 ) {
   try {
-    const cookieStore = await cookies();
-    const sessionCookie = cookieStore.get('session')?.value;
-
-    if (!sessionCookie) {
+    const currentUser = await getActor();
+    if (!currentUser) {
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
     }
 
-    const currentUser = await auth.verifySessionCookie(sessionCookie, true);
     const { teamId, uid } = await params;
-
-    // Check team access
-    if (currentUser.role != 'master' && currentUser.team !== teamId) {
-      return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
-    }
 
     // Cannot delete self
     if (currentUser.uid === uid) {
@@ -33,49 +27,53 @@ export async function DELETE(
 
     // Verify target user belongs to same team
     const targetUser = await auth.getUser(uid);
-    if (targetUser.customClaims?.team !== teamId) {
-      return NextResponse.json({ error: 'User not in team' }, { status: 403 });
-    }
+    assertCanManageMember(currentUser.claims, targetUser.customClaims || {}, teamId);
 
     await auth.deleteUser(uid);
 
     return NextResponse.json({ success: true });
   } catch (error) {
-    console.error('Delete member error:', error);
-    return NextResponse.json(
-      { error: 'Failed to delete member' },
-      { status: 500 }
-    );
+    return errorResponse(error, 'Failed to delete member');
   }
 }
 
-// PATCH - Update a member (displayName, role, disabled)
+// PATCH - Update a member (displayName, role, canInvite, disabled)
 export async function PATCH(
   request: NextRequest,
   { params }: { params: Promise<{ teamId: string; uid: string }> }
 ) {
   try {
-    const cookieStore = await cookies();
-    const sessionCookie = cookieStore.get('session')?.value;
-
-    if (!sessionCookie) {
+    const currentUser = await getActor();
+    if (!currentUser) {
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
     }
 
-    const currentUser = await auth.verifySessionCookie(sessionCookie, true);
     const { teamId, uid } = await params;
     const body = await request.json();
 
-    // Check team access
-    if ((currentUser.role != 'master' || body.displayName !== undefined) && currentUser.team !== teamId) {
+    // Display names can only be changed within the own team, even by master
+    if (body.displayName !== undefined && currentUser.claims.team !== teamId) {
       return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
     }
 
     // Verify target user belongs to same team
     const targetUser = await auth.getUser(uid);
-    if (targetUser.customClaims?.team !== teamId) {
-      return NextResponse.json({ error: 'User not in team' }, { status: 403 });
+    assertCanManageMember(currentUser.claims, targetUser.customClaims || {}, teamId);
+
+    // Work out the new claims before changing anything (cannot change own role)
+    const changesClaims = body.role !== undefined || body.canInvite !== undefined;
+    if (changesClaims && currentUser.uid === uid) {
+      return NextResponse.json(
+        { error: 'Cannot change your own role' },
+        { status: 400 }
+      );
     }
+    const newClaims = changesClaims
+      ? changeMemberClaims(currentUser.claims, targetUser.customClaims || {}, teamId, {
+          role: body.role,
+          canInvite: body.canInvite,
+        })
+      : null;
 
     const updates: {
       displayName?: string;
@@ -102,7 +100,7 @@ export async function PATCH(
 
     // Update emailVerified status if provided (only master)
     if (body.emailVerified !== undefined) {
-      if (currentUser.role !== 'master') {
+      if (currentUser.claims.role !== 'master') {
         return NextResponse.json(
           { error: 'Only master can verify emails' },
           { status: 403 }
@@ -118,7 +116,7 @@ export async function PATCH(
 
     // Update email if provided (only master)
     if (body.email !== undefined) {
-      if (currentUser.role !== 'master') {
+      if (currentUser.claims.role !== 'master') {
         return NextResponse.json(
           { error: 'Only master can change emails' },
           { status: 403 }
@@ -127,20 +125,8 @@ export async function PATCH(
       updates.email = body.email;
     }
 
-    // Update role claim if provided (cannot change own role)
-    if (body.role !== undefined) {
-      if (currentUser.uid === uid) {
-        return NextResponse.json(
-          { error: 'Cannot change your own role' },
-          { status: 400 }
-        );
-      }
-
-      const existingClaims = targetUser.customClaims || {};
-      await auth.setCustomUserClaims(uid, {
-        ...existingClaims,
-        role: body.role,
-      });
+    if (newClaims) {
+      await auth.setCustomUserClaims(uid, newClaims);
     }
 
     // Get updated user
@@ -153,15 +139,12 @@ export async function PATCH(
         email: updatedUser.email || '',
         displayName: updatedUser.displayName || '',
         role: updatedUser.customClaims?.role || 'member',
+        canInvite: updatedUser.customClaims?.canInvite === true,
         disabled: updatedUser.disabled,
         emailVerified: updatedUser.emailVerified,
       },
     });
   } catch (error) {
-    console.error('Update member error:', error);
-    return NextResponse.json(
-      { error: 'Failed to update member' },
-      { status: 500 }
-    );
+    return errorResponse(error, 'Failed to update member');
   }
 }

@@ -36,6 +36,43 @@ You can start editing the page by modifying `app/page.tsx`. The page auto-update
 
 This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
 
+## Season
+
+The season is the current year, and moves to the next year from October on. Set
+`FRC_SEASON` (for example `2027`) on the server to pin it. Event lists and event
+quotas only count events of that season.
+
+## Admin invitations
+
+`master` can invite admins to any team. An `admin` can invite to their own team
+when their account has the `canInvite` custom claim, which is set through an
+invitation or in the member list. Invitations are stored in the Firestore
+collection `adminInvitations`, which only the server may access: the security
+rules must deny it to clients.
+
+## Test teams and tests
+
+The emulators need Java. They use a `demo-` project, which cannot reach real
+Firebase resources, and the seed script refuses to run against anything else.
+
+```bash
+npm test                # Permission and format rules
+npm run test:emulator   # API routes; starts and stops its own emulators
+```
+
+To try the dashboard with test teams, run each command in its own terminal:
+
+```bash
+npm run emulators
+
+export FIRESTORE_EMULATOR_HOST=127.0.0.1:8080 FIREBASE_AUTH_EMULATOR_HOST=127.0.0.1:9099
+npm run seed:emulator   # Prints the test accounts
+DEBUG=1 NEXT_PUBLIC_DEBUG=1 NEXT_PUBLIC_FIREBASE_API_KEY=fake \
+  NEXT_PUBLIC_FIREBASE_AUTH_EMULATOR_HOST=127.0.0.1:9099 npm run dev
+```
+
+Verification links for new test accounts are printed by the emulator.
+
 ## Rebuild the Docker image
 
 After committing changes to `main`, create a new annotated tag following the

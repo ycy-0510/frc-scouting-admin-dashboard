@@ -35,6 +35,7 @@ export async function GET(
         email: user.email || '',
         displayName: user.displayName || '',
         role: user.customClaims?.role || 'member',
+        canInvite: user.customClaims?.canInvite === true,
         disabled: user.disabled,
         emailVerified: user.emailVerified,
         createdAt: user.metadata.creationTime,

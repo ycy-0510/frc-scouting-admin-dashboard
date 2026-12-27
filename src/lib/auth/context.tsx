@@ -7,6 +7,7 @@ interface User {
   email: string;
   role: string;
   team: string;
+  canInvite?: boolean;
 }
 
 interface AuthContextType {
